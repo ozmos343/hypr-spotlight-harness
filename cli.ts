@@ -1,6 +1,6 @@
 import { queryGemini, type FinalActionPayload } from "./agent";
 import { executeAction, runInteractiveWizard } from "./executor";
-import { config, getApiKey, setModel, getCurrentModel, SUPPORTED_MODELS } from "./config";
+import { getApiKey, setModel, getCurrentModel, listAvailableModels } from "./config";
 import { loadRollingBuffer, saveTurn, clearRollingBuffer, searchPersistentHistory, type HistoryTurn } from "./history";
 
 async function main() {
@@ -17,34 +17,49 @@ async function main() {
     process.exit(0);
   }
 
-  // Handle model change/query commands
+  // Handle model change/query commands. A typed id is an explicit pin;
+  // the picker offers the models Gemini currently advertises (negotiated
+  // at runtime, cheapest sufficient first) — never a baked-in list.
   if (/^\/?(model|set model|change model)\b/i.test(initialQuery)) {
-    const parts = initialQuery.split(/\s+/);
-    if (parts.length > 1 && parts[1].includes("gemini")) {
-      const targetModel = parts[1].trim();
+    const targetModel = initialQuery
+      .replace(/^\/?(set model|change model|model)\b/i, "")
+      .trim()
+      .split(/\s+/)[0];
+    if (targetModel) {
       setModel(targetModel);
       const proc = Bun.spawn(["notify-send", "-a", "spotlight", "Model Updated", `Active model set to: ${targetModel}`]);
       await proc.exited;
       process.exit(0);
-    } else {
-      // Interactive model switcher via dedicated clean two-column yad dialog
-      const current = getCurrentModel();
+    }
+    try {
+      const [current, available] = await Promise.all([
+        getCurrentModel(),
+        listAvailableModels(),
+      ]);
+      // yad renders pango markup; provider prose must be escaped.
+      const esc = (s: string) =>
+        s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       const yadArgs = [
         `--title=Select Gemini Model (Current: ${current})`,
-        "--text=Choose the Gemini model to power Spotlight, Voice, and Quake harness:",
+        "--text=Choose the Gemini model to power Spotlight, Voice, and Quake harness (cheapest sufficient first):",
         "--list",
         "--column=Model ID",
         "--column=Profile",
-        "--width=650",
-        "--height=300",
+        "--width=800",
+        "--height=400",
         "--center",
         "--class=yad",
         "--button=Cancel:1",
         "--button=Select:0",
       ];
-      for (const m of SUPPORTED_MODELS) {
-        yadArgs.push(m.id, m.name);
-      }
+      available.forEach((m, i) => {
+        const marks = [
+          i === 0 ? "recommended: cheapest sufficient" : "",
+          m.id === current ? "current" : "",
+        ].filter(Boolean).join(", ");
+        const profile = [m.displayName, m.description].filter(Boolean).join(" — ");
+        yadArgs.push(m.id, esc(marks ? `${profile} (${marks})` : profile));
+      });
       const res = Bun.spawnSync(["yad", ...yadArgs]);
       if (res.exitCode === 0 && res.stdout) {
         const out = res.stdout.toString().trim();
@@ -55,8 +70,11 @@ async function main() {
           await proc.exited;
         }
       }
-      process.exit(0);
+    } catch (err: any) {
+      const proc = Bun.spawn(["notify-send", "-a", "spotlight", "Model Negotiation Failed", err.message || String(err)]);
+      await proc.exited;
     }
+    process.exit(0);
   }
 
   // Abort controller for fast exit

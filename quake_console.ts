@@ -2,7 +2,7 @@ import * as fs from "fs";
 import * as path from "path";
 import { queryGemini, type FinalActionPayload } from "./agent";
 import { executeAction, runInteractiveWizard } from "./executor";
-import { getApiKey, setModel, getCurrentModel, SUPPORTED_MODELS } from "./config";
+import { getApiKey, setModel, getCurrentModel, listAvailableModels } from "./config";
 import { loadRollingBuffer, saveTurn, clearRollingBuffer, searchPersistentHistory, type HistoryTurn } from "./history";
 
 const C_RESET = "\x1b[0m";
@@ -87,8 +87,15 @@ function resolveAtFileReferences(input: string): string {
   });
 }
 
-function renderHeader() {
-  const currentModel = getCurrentModel();
+async function renderHeader() {
+  // May negotiate on first run; a failure is shown, not hidden behind a
+  // baked-in name.
+  let currentModel: string;
+  try {
+    currentModel = await getCurrentModel();
+  } catch (err: any) {
+    currentModel = `unresolved (${err.message || err})`;
+  }
   console.log(`${C_CYAN}┌─────────────────────────────────────────────────────────────┐${C_RESET}`);
   console.log(`${C_CYAN}│${C_RESET} ${C_BOLD}HYPR-OPERATOR :: QUAKE SLIDE-IN CONSOLE${C_RESET}                   ${C_CYAN}│${C_RESET}`);
   console.log(`${C_CYAN}│${C_RESET} ${C_DIM}Continuous multi-turn harness [Model: ${C_YELLOW}${currentModel}${C_DIM}]${C_RESET}     ${C_CYAN}│${C_RESET}`);
@@ -326,7 +333,7 @@ async function promptLine(promptStr: string): Promise<string> {
 }
 
 async function main() {
-  renderHeader();
+  await renderHeader();
   const sessionHistory: HistoryTurn[] = loadRollingBuffer();
   renderRecentHistory(sessionHistory);
 
@@ -345,7 +352,7 @@ async function main() {
       clearRollingBuffer();
       sessionHistory.length = 0;
       console.clear();
-      renderHeader();
+      await renderHeader();
       console.log(`${C_YELLOW}Session history reset.${C_RESET}\n`);
       continue;
     }
@@ -367,17 +374,34 @@ async function main() {
         setModel(target);
         console.log(`\n${C_GREEN}✓ Active model updated to: ${C_BOLD}${target}${C_RESET}\n`);
       } else {
-        const options = SUPPORTED_MODELS.map((m) => `${m.id} - ${m.name}`);
-        const choice = runInteractiveWizard(
-          "Select Gemini Model",
-          "Choose model to power operator:",
-          options,
-          "tui_kitty"
-        );
-        if (choice) {
-          const selectedId = choice.split(" - ")[0].trim();
-          setModel(selectedId);
-          console.log(`\n${C_GREEN}✓ Active model updated to: ${C_BOLD}${selectedId}${C_RESET}\n`);
+        // Negotiated picker: what Gemini currently advertises, cheapest
+        // sufficient first - never a baked-in list.
+        try {
+          const [current, available] = await Promise.all([
+            getCurrentModel(),
+            listAvailableModels(),
+          ]);
+          const options = available.map((m, i) => {
+            const marks = [
+              i === 0 ? "recommended: cheapest sufficient" : "",
+              m.id === current ? "current" : "",
+            ].filter(Boolean).join(", ");
+            const profile = [m.displayName, m.description].filter(Boolean).join(" - ");
+            return `${m.id} - ${profile}${marks ? ` (${marks})` : ""}`;
+          });
+          const choice = runInteractiveWizard(
+            "Select Gemini Model",
+            "Choose model to power operator (cheapest sufficient first):",
+            options,
+            "tui_kitty"
+          );
+          if (choice) {
+            const selectedId = choice.split(" - ")[0].trim();
+            setModel(selectedId);
+            console.log(`\n${C_GREEN}✓ Active model updated to: ${C_BOLD}${selectedId}${C_RESET}\n`);
+          }
+        } catch (err: any) {
+          console.log(`\n${C_RED}Model negotiation failed: ${err.message || err}${C_RESET}\n`);
         }
       }
       continue;
@@ -399,7 +423,7 @@ async function main() {
     if (raw === "/status") {
       const uptime = Bun.spawnSync(["uptime", "-p"]).stdout.toString().trim();
       const freeMem = Bun.spawnSync(["bash", "-c", "free -h | awk '/Mem:/ {print $3 \" / \" $2}'"]).stdout.toString().trim();
-      const currentModel = getCurrentModel();
+      const currentModel = await getCurrentModel().catch((err: any) => `unresolved (${err.message || err})`);
       console.log(`\n${C_CYAN}Status:${C_RESET} ${uptime} | ${C_GREEN}Mem:${C_RESET} ${freeMem} | ${C_MAGENTA}Model:${C_RESET} ${currentModel}\n`);
       continue;
     }

@@ -1,6 +1,6 @@
 # hypr-harness (Hyprland Spotlight & Quake System Operator)
 
-An intelligent, lightweight, zero-latency system operator command bar, push-to-talk voice agent, and slide-in continuous Quake console for Arch Linux and Hyprland, driven by Google Gemini (Gemini 3.5 Flash-Lite, 3.5 Flash, 3.8 Flash, and 3.1 Pro).
+An intelligent, lightweight, zero-latency system operator command bar, push-to-talk voice agent, and slide-in continuous Quake console for Arch Linux and Hyprland, driven by Google Gemini, with the model negotiated at runtime from Gemini's advertised model list — no model name is hardcoded anywhere.
 
 - **Spotlight Mode (`SUPER + SPACE`)**: Ephemeral floating pill search bar styled with `wofi`. Fast, one-off system operations, queries, and widget triggers.
 - **Voice Input Mode (`SUPER + SHIFT + SPACE`)**: Push-to-talk speech operator with streaming Voice Activity Detection (VAD). Tap to start talking; auto-stops on silence (or manual re-press) and executes via Gemini multimodal transcription.
@@ -27,13 +27,12 @@ An intelligent, lightweight, zero-latency system operator command bar, push-to-t
 - Type `@` anywhere in the console to trigger an interactive filesystem autocomplete menu.
 - When submitted, the referenced file's contents are resolved and injected into Gemini's context window.
 
-### 3. Dynamic Model Switcher (`/model`)
-- Switch active Gemini models on the fly without restarting or editing configs:
-  - `gemini-3.5-flash-lite`: Fast, lightweight system operator (Default)
-  - `gemini-3.5-flash`: Balanced speed and multimodal reasoning
-  - `gemini-3.8-flash`: High-performance fast generation
-  - `gemini-3.1-pro-preview`: Deep reasoning and complex coding
-- Available via `/model` inside Quake (with interactive `fzf` picker) or `model` in Spotlight (with clean 2-column GTK table).
+### 3. Runtime Model Negotiation & Switcher (`/model`)
+- **No hardcoded model names.** On use, the harness asks Gemini's models-list endpoint what currently exists, filters to general-purpose chat models that clear its capability floor (`generateContent`, input ≥ 65,536 tokens for system prompt + history + inspection output, output ≥ 2,048 tokens, specialist embedding/image/audio/live families excluded — the same model also transcribes voice audio), and picks the cheapest sufficient one deterministically.
+- Gemini's list endpoint advertises neither pricing nor input modalities, so "cheapest" is approximated by the provider's tier vocabulary (lite-ish < flash < unmarked < pro-ish, stable before preview, newer version first within a tier) and modality is handled by exclusion plus description hints. The full policy and its limits are documented in `model_negotiation.ts`.
+- The advertised list is cached on disk for 24h (`~/.config/hypr/harness/models-cache.json`); a stale cache is used with a warning if the network is down, and with no cache negotiation fails loudly instead of falling back to an invented name.
+- Switch models on the fly via `/model` inside Quake (interactive picker) or `model` in Spotlight (2-column GTK table). The picker presents the negotiated models, cheapest sufficient first — what Gemini advertises today, not a baked-in list. A saved picker choice is honored while Gemini still advertises it; if it is retired, the harness warns and negotiates a replacement.
+- To pin a model explicitly, set `HYPR_HARNESS_MODEL=<model-id>` (used verbatim, skips negotiation) or type `/model <model-id>`.
 
 ### 4. Autonomous Multi-Turn Tool Loop & Self-Healing
 - Executes safe read-only inspection commands (`grep`, `cat`, `hyprctl`, `pacman -Q`, `systemctl status`) across up to 8 reasoning iterations.
@@ -84,7 +83,8 @@ An intelligent, lightweight, zero-latency system operator command bar, push-to-t
 ├── vad_record.ts            # Voice Activity Detection streaming recorder
 ├── voice.ts                 # Multimodal audio transcription client
 ├── executor.ts              # Command runner, notification dispatcher & safety intercepts
-├── config.ts                # Dynamic model configuration & API key resolver
+├── config.ts                # Model negotiation wiring, pins & API key resolver
+├── model_negotiation.ts     # Runtime model selection vs Gemini's models list (+ tests)
 ├── history.ts               # Rolling buffer and persistent SQLite/JSONL history handlers
 ├── install.sh               # One-step automated installer
 ├── package.json

@@ -1,5 +1,5 @@
 import * as fs from "fs";
-import { getApiKey, config } from "./config";
+import { getApiKey, resolveModel } from "./config";
 
 export async function transcribeAudio(audioFilePath: string): Promise<string> {
   if (!fs.existsSync(audioFilePath)) {
@@ -10,7 +10,10 @@ export async function transcribeAudio(audioFilePath: string): Promise<string> {
   const base64Audio = audioBytes.toString("base64");
 
   const apiKey = getApiKey();
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${config.model}:generateContent?key=${apiKey}`;
+  // Same negotiated/pinned model as the operator; the capability floor
+  // in config.ts includes the audio modality this call needs.
+  const model = await resolveModel(apiKey);
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
 
   const payload = {
     contents: [

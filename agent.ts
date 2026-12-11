@@ -1,5 +1,5 @@
 import { spawnSync } from "child_process";
-import { config } from "./config";
+import { resolveModel } from "./config";
 import type { HistoryTurn } from "./history";
 
 export type DisplayConfig = {
@@ -179,7 +179,9 @@ export async function queryGemini(
     parts: [{ text: prompt }],
   });
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${config.model}:generateContent?key=${apiKey}`;
+  // Negotiated (or explicitly pinned) at call time; no baked-in name.
+  const model = await resolveModel(apiKey);
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
 
   for (let step = 0; step < 8; step++) {
     const requestBody = {
@@ -204,7 +206,7 @@ export async function queryGemini(
 
     if (!response.ok) {
       const errText = await response.text();
-      throw new Error(`Gemini API error (${config.model}) [${response.status}]: ${errText}`);
+      throw new Error(`Gemini API error (${model}) [${response.status}]: ${errText}`);
     }
 
     const data = await response.json();

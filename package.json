@@ -2,6 +2,9 @@
   "name": "hypr-harness",
   "version": "1.0.0",
   "type": "module",
-  "description": "Hyprland Spotlight & Quake Console System Operator driven by Gemini 3.5 Flash-Lite",
-  "dependencies": {}
+  "description": "Hyprland Spotlight & Quake Console System Operator driven by Gemini (model negotiated at runtime, never hardcoded)",
+  "dependencies": {},
+  "scripts": {
+    "test": "bun test"
+  }
 }
