@@ -196,7 +196,7 @@ function stabilityRank(id: string): number {
   return 0;
 }
 
-/** First version number in the id ("x-3.5-flash" -> 305), 0 if unversioned. */
+/** First version number in the id ("x-2.5-flash" -> 205), 0 if unversioned. */
 function versionRank(id: string): number {
   const match = id.match(/(\d+)(?:\.(\d+))?/);
   if (!match) return 0;

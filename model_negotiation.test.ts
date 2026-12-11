@@ -126,11 +126,11 @@ describe("eligibleModels / selectModel", () => {
     const models = [
       model({ id: "acme-9.0-flash-preview" }),
       model({ id: "acme-2.0-flash" }),
-      model({ id: "acme-3.5-flash" }),
+      model({ id: "acme-3.2-flash" }),
       model({ id: "acme-flash-latest" }),
     ];
     expect(eligibleModels(models, FLOOR).map((m) => m.id)).toEqual([
-      "acme-3.5-flash",
+      "acme-3.2-flash",
       "acme-2.0-flash",
       "acme-9.0-flash-preview",
       "acme-flash-latest",
